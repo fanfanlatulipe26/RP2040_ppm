@@ -114,6 +114,9 @@ bool ppmReader::ppm_program_init_RX() {
   // 200mhz RP2040 clock , 2mhz SM clock, 0.5us pio sm cycle
   pio_sm_set_clkdiv(_pio, _sm, 100);
   pio_sm_clear_fifos(_pio, _sm);
+  // Active le tampon d'entrée numérique (indispensable sur GPIO 26..29)
+  gpio_init(_rxPin);
+  gpio_set_dir(_rxPin, GPIO_IN);
   pio_sm_set_jmp_pin (_pio, _sm, _rxPin) ;
   return true;
 }
