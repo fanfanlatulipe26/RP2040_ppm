@@ -256,24 +256,32 @@ bool ppmWriter::ppm_program_init() {
 }
 
 // helper for ppmWriter::end() and ppmReader:: end()
-void ppmWriter::release_ressources(PIO pio, uint sm, int pio_irq, pio_program ppm_program, uint offset ) {
-  // STop execution of the State Machine
+void ppmWriter::release_ressources(PIO pio, uint sm, int pio_irq, pio_program ppm_program, uint offset) {
+  // 1. Stop execution of the State Machine
   pio_sm_set_enabled(pio, sm, false);
-  // Clear FIFO ...
-  pio_sm_clear_fifos(pio, sm);
-  // Reinit internal state3of the SM (registers, PC, ...)
-  pio_sm_restart(pio, sm);
-  // Remove the exclusive interrupt handler registered for the PIO IRQ
-  irq_remove_handler(pio_irq, irq_get_exclusive_handler(pio_irq));
 
-  // update the table where we track the pio&IRQ0/1 used, release the sm, and unload the PIO program
+  // 2. Disable the IRQ in the NVIC FIRST so no interrupt fires mid-teardown
+  irq_set_enabled(pio_irq, false);
+
+  // 3. Disable PIO IRQ sources for this state machine & clear pending IRQ flags
   uint pio_idx = pio_get_index(pio);
-  // Determine if _pio_irq corresponds to IRQ 0 or IRQ 1
   if (pio_irq == pio_get_irq_num(pio, 0)) {
+    pio_set_irq0_source_enabled(pio, (enum pio_interrupt_source)(pis_interrupt0 + sm), false);
     claimed_pio_irqs[pio_idx] &= ~(1 << 0);
   } else if (pio_irq == pio_get_irq_num(pio, 1)) {
+    pio_set_irq1_source_enabled(pio, (enum pio_interrupt_source)(pis_interrupt0 + sm), false);
     claimed_pio_irqs[pio_idx] &= ~(1 << 1);
   }
-  // delete pio program from pio memory and free et State Machine
-  pio_remove_program_and_unclaim_sm (&ppm_program, pio, sm, offset);
+  pio_interrupt_clear(pio, sm); // Clear any pending flag in PIO->IRQ
+
+  // 4. Remove the exclusive interrupt handler
+  irq_handler_t handler = irq_get_exclusive_handler(pio_irq);
+  if (handler) {
+    irq_remove_handler(pio_irq, handler);
+  }
+
+  // 5. Clear FIFOs, restart SM, remove program, and unclaim SM
+  pio_sm_clear_fifos(pio, sm);
+  pio_sm_restart(pio, sm);
+  pio_remove_program_and_unclaim_sm(&ppm_program, pio, sm, offset);
 }
